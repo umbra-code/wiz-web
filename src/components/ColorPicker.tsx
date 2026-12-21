@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { hexToRgb, hsvToRgb, rgbToHex, rgbToHsv, type RGB } from '@/lib/color';
+import { useT } from '@/lib/i18n';
 import { Slider } from './Slider';
 
 const PRESETS = [
@@ -21,8 +22,8 @@ const HUE_TRACK =
   'linear-gradient(to right, #f00, #ff0 17%, #0f0 33%, #0ff 50%, #00f 67%, #f0f 83%, #f00)';
 
 /**
- * Selector de color por tono + saturación. El brillo va aparte (dimming),
- * así que aquí siempre se envía el color a valor máximo.
+ * Hue + saturation picker. Brightness is a separate control (dimming), so the
+ * color is always sent at full value.
  */
 export function ColorPicker({
   rgb,
@@ -33,13 +34,14 @@ export function ColorPicker({
   disabled?: boolean;
   onChange: (rgb: RGB) => void;
 }) {
+  const { t } = useT();
   const derived = rgbToHsv(rgb);
-  // El tono se guarda aparte: con saturación 0 (blanco) no hay tono que derivar.
+  // Hue is kept separately: at saturation 0 (white) there's no hue to derive.
   const [hue, setHue] = useState(derived.h);
   const [sat, setSat] = useState(derived.s);
 
-  // Sincroniza si el color cambia desde fuera (otra app, refresco).
-  // Patrón "ajustar estado durante el render": sin useEffect ni render extra.
+  // Sync when the color changes from outside (another app, a refresh).
+  // "Adjust state during render" pattern: no effect, no extra render pass.
   const [seen, setSeen] = useState(derived);
   if (seen.h !== derived.h || seen.s !== derived.s) {
     setSeen(derived);
@@ -59,7 +61,7 @@ export function ColorPicker({
   return (
     <div className="space-y-5">
       <Slider
-        label="Tono"
+        label={t.color.hue}
         value={Math.round(hue)}
         min={0}
         max={360}
@@ -69,7 +71,7 @@ export function ColorPicker({
         onChange={(h) => emit(h, sat)}
       />
       <Slider
-        label="Saturación"
+        label={t.color.saturation}
         valueLabel={`${Math.round(sat * 100)}%`}
         value={Math.round(sat * 100)}
         min={0}
@@ -93,9 +95,9 @@ export function ColorPicker({
                 emit(h, s, exact);
               }}
               style={{ backgroundColor: p }}
-              aria-label={`Color ${p}`}
+              aria-label={t.color.preset(p)}
               className={`aspect-square rounded-full transition hover:scale-110 disabled:opacity-40 ${
-                active ? 'ring-2 ring-white ring-offset-2 ring-offset-neutral-900' : ''
+                active ? 'ring-2 ring-fg ring-offset-2 ring-offset-panel' : ''
               }`}
             />
           );

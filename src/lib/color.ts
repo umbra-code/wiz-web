@@ -1,4 +1,4 @@
-// Utilidades de color para la UI. Puro.
+// Color helpers for the UI. Pure.
 import type { PilotResult } from './types';
 import { sceneById } from './scenes';
 
@@ -44,7 +44,7 @@ export function hsvToRgb(h: number, s: number, v = 1): RGB {
   return { r: clamp255(f(5) * 255), g: clamp255(f(3) * 255), b: clamp255(f(1) * 255) };
 }
 
-/** Aproximación de temperatura de color (K) a RGB (Tanner Helland). */
+/** Approximates a color temperature (K) as RGB (Tanner Helland's algorithm). */
 export function kelvinToRgb(k: number): RGB {
   const t = k / 100;
   let r: number;
@@ -62,7 +62,7 @@ export function kelvinToRgb(k: number): RGB {
   return { r: clamp255(r), g: clamp255(g), b: clamp255(b) };
 }
 
-/** Color aproximado que está emitiendo la ampolleta, para pintar la UI. */
+/** Approximate color the bulb is emitting, used to tint the UI. */
 export function displayColor(p: PilotResult | null): string {
   if (!p) return '#ffd9a0';
   if (p.sceneId && p.sceneId > 0) return sceneById(p.sceneId)?.colors[0] ?? '#ffd9a0';

@@ -2,7 +2,7 @@
 
 import type { CSSProperties, ReactNode } from 'react';
 
-/** Slider controlado con pista personalizable (ver .wiz-range en globals.css). */
+/** Controlled range input with a custom track (see .wiz-range in globals.css). */
 export function Slider({
   label,
   valueLabel,
@@ -22,9 +22,9 @@ export function Slider({
   min: number;
   max: number;
   step?: number;
-  /** Fondo CSS de la pista (gradiente). */
+  /** CSS background for the track (usually a gradient). */
   track: string;
-  /** Color del pulgar. */
+  /** Thumb color. */
   thumb?: string;
   disabled?: boolean;
   onChange: (v: number) => void;
@@ -33,14 +33,12 @@ export function Slider({
   return (
     <div>
       <div className="mb-2 flex items-center justify-between text-sm">
-        <span className="flex items-center gap-2 text-neutral-400">
+        <span className="flex items-center gap-2 text-muted">
           {icon}
           {label}
         </span>
         {valueLabel != null && (
-          <span className="font-mono text-xs tabular-nums text-neutral-300">
-            {valueLabel}
-          </span>
+          <span className="font-mono text-xs tabular-nums text-muted">{valueLabel}</span>
         )}
       </div>
       <input
@@ -59,8 +57,8 @@ export function Slider({
   );
 }
 
-/** Gradiente "relleno hasta el valor" para sliders de magnitud. */
+/** "Filled up to the value" gradient for magnitude sliders. */
 export function fillTrack(value: number, min: number, max: number, color: string) {
   const pct = ((value - min) / (max - min)) * 100;
-  return `linear-gradient(to right, ${color} 0%, ${color} ${pct}%, rgb(255 255 255 / 0.06) ${pct}%)`;
+  return `linear-gradient(to right, ${color} 0%, ${color} ${pct}%, var(--track-empty) ${pct}%)`;
 }

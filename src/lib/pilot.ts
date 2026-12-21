@@ -1,13 +1,13 @@
-// Fusión de cambios de estado. Puro, usado por el cliente.
+// Merging state changes. Pure, used by the client.
 //
-// La ampolleta está en UN modo a la vez: color (r/g/b), blanco (temp) o escena
-// (sceneId). Al cambiar de modo hay que limpiar los campos del modo anterior;
-// si no, la UI sigue marcando una escena que ya no está activa (o al revés).
+// A bulb is in ONE mode at a time: color (r/g/b), white (temp) or scene
+// (sceneId). When the mode changes, the previous mode's fields must be cleared;
+// otherwise the UI keeps highlighting a scene that's no longer active (or vice versa).
 import type { PilotResult, SetPilotParams } from './types';
 
 const hasRgb = (p: SetPilotParams) => p.r != null || p.g != null || p.b != null;
 
-/** Aplica `p` al estado mostrado (optimista). Los modos inactivos quedan en 0 / undefined. */
+/** Applies `p` to the displayed state (optimistic). Inactive modes become 0 / undefined. */
 export function mergePilot(prev: PilotResult | null, p: SetPilotParams): PilotResult {
   const next: PilotResult = { ...prev, ...p };
   if (hasRgb(p)) {
@@ -21,15 +21,15 @@ export function mergePilot(prev: PilotResult | null, p: SetPilotParams): PilotRe
   } else if (p.sceneId != null) {
     next.temp = undefined;
     next.r = next.g = next.b = undefined;
-    // La velocidad real la trae el refresco tras el cambio (solo escenas dinámicas).
+    // The real speed arrives with the refresh after the change (dynamic scenes only).
     if (p.speed == null) next.speed = undefined;
   }
   return next;
 }
 
 /**
- * Acumula cambios pendientes de envío (debounce). Aquí los campos del modo
- * anterior se BORRAN (no se ponen en 0): sceneId 0 se recortaría a 1 en el servidor.
+ * Accumulates changes waiting to be sent (debounce). Here the previous mode's
+ * fields are DELETED rather than zeroed: sceneId 0 would be rejected by the server.
  */
 export function mergeParams(prev: SetPilotParams, p: SetPilotParams): SetPilotParams {
   const next: SetPilotParams = { ...prev, ...p };
