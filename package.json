@@ -1,6 +1,6 @@
 {
   "name": "wiz-web",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Control Philips WiZ smart bulbs from your browser, locally over your LAN.",
   "license": "MIT",
   "private": true,
