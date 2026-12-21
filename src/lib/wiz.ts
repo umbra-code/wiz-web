@@ -1,42 +1,36 @@
-// Helper UDP para hablar con la ampolleta WiZ.
-// SOLO se ejecuta en el servidor (Node). No importar desde un componente de cliente:
-// el navegador no tiene 'dgram' ni UDP.
+// UDP client for WiZ bulbs (JSON over UDP port 38899).
+// SERVER ONLY (Node). Never import this from a client component: browsers have
+// no 'dgram' and no UDP.
 //
-// El servidor es "tonto" a propósito: recibe la IP a la que debe hablar.
-// QUIÉN es la ampolleta (elección + memoria) lo decide el cliente (localStorage).
-// El servidor solo sabe: (a) mandar un comando a una IP, y (b) escanear la red
-// (broadcast y, si no hay respuesta, barrido IP por IP).
+// The server is deliberately "dumb": it is told which IP to talk to. WHICH bulb
+// to use (choice + memory) is decided by the client (localStorage). The server
+// only knows how to (a) send a command to an IP and (b) scan the network
+// (broadcast and, if nothing answers, a per-IP sweep).
 import dgram from 'node:dgram';
 import os from 'node:os';
 import { isPrivateIPv4 } from './ip';
 import { SCENE_IDS } from './scenes';
-import type {
-  SetPilotParams,
-  WizResponse,
-  PilotResult,
-  DiscoveredBulb,
-} from './types';
+import type { SetPilotParams, WizResponse, PilotResult, DiscoveredBulb } from './types';
 
 const PORT = 38899;
 const BROADCAST = '255.255.255.255';
-const TIMEOUT_MS = 1500;
+const TIMEOUT_MS = 2000;
+const RESEND_MS = 500;
 const DISCOVER_WINDOW_MS = 900;
 const SWEEP_WINDOW_MS = 1500;
-
-const ipToInt = (ip: string) =>
-  ip.split('.').reduce((acc, o) => ((acc << 8) | Number(o)) >>> 0, 0);
-const intToIp = (n: number) =>
-  [24, 16, 8, 0].map((s) => (n >>> s) & 255).join('.');
-
-/** Máximo de IPs a barrer por interfaz. Redes más grandes que /22 se barren solo en su /24. */
+const PROBE_RESEND_MS = 400;
+/** Max IPs swept per interface. Networks larger than /22 only sweep their own /24. */
 const MAX_SWEEP_HOSTS = 1022;
+
+const ipToInt = (ip: string) => ip.split('.').reduce((acc, o) => ((acc << 8) | Number(o)) >>> 0, 0);
+const intToIp = (n: number) => [24, 16, 8, 0].map((s) => (n >>> s) & 255).join('.');
 
 interface PrivateIface {
   ip: number;
   mask: number;
 }
 
-/** Interfaces IPv4 privadas, no internas, de esta máquina. */
+/** This machine's non-internal IPv4 interfaces on private networks. */
 function privateInterfaces(): PrivateIface[] {
   const out: PrivateIface[] = [];
   for (const list of Object.values(os.networkInterfaces())) {
@@ -49,24 +43,22 @@ function privateInterfaces(): PrivateIface[] {
 }
 
 /**
- * Destinos del broadcast: el global + el broadcast dirigido de cada interfaz
- * (p. ej. 192.168.100.255). En Windows, 255.255.255.255 puede salir solo por
- * UNA interfaz (VPN, Hyper-V…) y no llegar a la ampolleta.
+ * Broadcast targets: the global one plus each interface's directed broadcast
+ * (e.g. 192.168.1.255). On Windows, 255.255.255.255 may leave through a single
+ * interface (VPN, Hyper-V…) and never reach the bulb.
  */
 function broadcastTargets(): string[] {
   const targets = new Set([BROADCAST]);
-  for (const { ip, mask } of privateInterfaces()) {
-    targets.add(intToIp((ip | ~mask) >>> 0));
-  }
+  for (const { ip, mask } of privateInterfaces()) targets.add(intToIp((ip | ~mask) >>> 0));
   return [...targets];
 }
 
-/** Todas las IPs de host de las subredes locales (sin la propia). Para el barrido. */
+/** Every host IP of the local subnets (except our own). Used by the sweep. */
 function sweepTargets(): string[] {
   const targets = new Set<string>();
   for (const iface of privateInterfaces()) {
     let mask = iface.mask;
-    if (~mask >>> 0 > MAX_SWEEP_HOSTS + 1) mask = 0xffffff00; // red enorme -> solo su /24
+    if (~mask >>> 0 > MAX_SWEEP_HOSTS + 1) mask = 0xffffff00; // huge network -> just its /24
     const network = (iface.ip & mask) >>> 0;
     const broadcast = (iface.ip | ~mask) >>> 0;
     for (let n = network + 1; n < broadcast; n++) {
@@ -79,13 +71,13 @@ function sweepTargets(): string[] {
 }
 
 /**
- * Manda getSystemConfig a cada destino desde UN socket y junta las respuestas
- * durante `windowMs`. Solo contestan los equipos WiZ (escuchan en 38899).
+ * Sends getSystemConfig to every target from ONE socket and collects replies
+ * for `windowMs`. Only WiZ devices answer (they listen on 38899).
  */
 function probe(targets: string[], windowMs: number): Promise<DiscoveredBulb[]> {
   return new Promise((resolve) => {
     const socket = dgram.createSocket('udp4');
-    // Por IP: como se manda a varios destinos, una ampolleta puede responder más de una vez.
+    // Keyed by IP: with several targets, a bulb may answer more than once.
     const results = new Map<string, DiscoveredBulb>();
     let done = false;
     const finish = () => {
@@ -94,7 +86,7 @@ function probe(targets: string[], windowMs: number): Promise<DiscoveredBulb[]> {
       try {
         socket.close();
       } catch {
-        /* noop */
+        /* already closed */
       }
       resolve([...results.values()]);
     };
@@ -105,31 +97,39 @@ function probe(targets: string[], windowMs: number): Promise<DiscoveredBulb[]> {
         const data = JSON.parse(buf.toString()) as {
           result?: { mac?: string; moduleName?: string };
         };
-        if (!data.result?.mac) return; // no es una WiZ
+        if (!data.result?.mac) return; // not a WiZ device
         results.set(rinfo.address, {
           ip: rinfo.address,
           mac: data.result.mac,
           moduleName: data.result.moduleName,
         });
       } catch {
-        /* ignora respuestas no-JSON */
+        /* ignore non-JSON replies */
       }
     });
     socket.on('error', finish);
-    socket.bind(() => {
+    const msg = Buffer.from(JSON.stringify({ method: 'getSystemConfig', params: {} }));
+    const sendAll = () => {
+      if (done) return;
       try {
-        socket.setBroadcast(true);
-        const msg = Buffer.from(
-          JSON.stringify({ method: 'getSystemConfig', params: {} }),
-        );
         for (const target of targets) {
           socket.send(msg, PORT, target, () => {
-            /* un destino inalcanzable no debe abortar el resto */
+            /* one unreachable target must not abort the rest */
           });
         }
       } catch {
         finish();
       }
+    };
+    socket.bind(() => {
+      try {
+        socket.setBroadcast(true);
+      } catch {
+        return finish();
+      }
+      sendAll();
+      // Second round: UDP may drop the first packet (Wi-Fi, bulb in power-save).
+      setTimeout(sendAll, PROBE_RESEND_MS);
     });
     setTimeout(finish, windowMs);
   });
@@ -138,15 +138,15 @@ function probe(targets: string[], windowMs: number): Promise<DiscoveredBulb[]> {
 export type DiscoverMethod = 'broadcast' | 'sweep';
 
 /**
- * Descubre las ampolletas WiZ de la red. Devuelve todas las que respondan;
- * elegir cuál usar (por MAC) es tarea del cliente.
+ * Finds the WiZ bulbs on the network and returns every one that answers;
+ * picking which one to use (by MAC) is up to the client.
  *
- *  1. Broadcast: UN paquete que la red entrega a todos los equipos a la vez.
- *  2. Si nadie responde (routers con aislamiento de clientes, algunas mesh…),
- *     barrido: un paquete a cada IP de la subred, todos en paralelo
- *     (~254 × 40 bytes en una /24).
+ *  1. Broadcast: ONE packet the network delivers to every host at once.
+ *  2. If nobody answers (routers with client isolation, some mesh systems…),
+ *     sweep: one packet to every IP of the subnet, all in parallel
+ *     (~254 × 40 bytes on a /24).
  *
- * `force: 'sweep'` salta el broadcast (para diagnóstico).
+ * `force` skips the fallback logic (for diagnostics).
  */
 export async function discoverBulbs(
   opts: { force?: DiscoverMethod } = {},
@@ -158,11 +158,16 @@ export async function discoverBulbs(
   return { bulbs: await probe(sweepTargets(), SWEEP_WINDOW_MS), via: 'sweep' };
 }
 
-/** Envía un comando a una IP concreta y espera UNA respuesta. Siempre cierra el socket. */
+/**
+ * Sends a command to one IP and resolves with the first reply. Always closes the socket.
+ *
+ * UDP over Wi-Fi drops packets, and bulbs in power-save mode often miss the
+ * first one, so the same packet is re-sent every RESEND_MS until a reply
+ * arrives or TIMEOUT_MS passes. Safe because getPilot/setPilot are idempotent.
+ */
 function sendTo<T>(ip: string, payload: object): Promise<WizResponse<T>> {
-  if (!isPrivateIPv4(ip)) {
-    return Promise.reject(new Error(`IP no permitida: ${ip}`));
-  }
+  if (!isPrivateIPv4(ip)) return Promise.reject(new Error(`IP not allowed: ${ip}`));
+
   return new Promise((resolve, reject) => {
     const socket = dgram.createSocket('udp4');
     const msg = Buffer.from(JSON.stringify(payload));
@@ -172,18 +177,25 @@ function sendTo<T>(ip: string, payload: object): Promise<WizResponse<T>> {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
+      clearInterval(resend);
       try {
         socket.close();
       } catch {
-        /* noop */
+        /* already closed */
       }
       fn();
     };
 
+    const send = () =>
+      socket.send(msg, PORT, ip, (err) => {
+        if (err) finish(() => reject(err));
+      });
+
     const timer = setTimeout(
-      () => finish(() => reject(new Error('timeout: la ampolleta no respondió'))),
+      () => finish(() => reject(new Error('timeout: the bulb did not respond'))),
       TIMEOUT_MS,
     );
+    const resend = setInterval(send, RESEND_MS);
 
     socket.once('message', (buf) =>
       finish(() => {
@@ -195,34 +207,34 @@ function sendTo<T>(ip: string, payload: object): Promise<WizResponse<T>> {
       }),
     );
     socket.once('error', (e) => finish(() => reject(e)));
-    socket.send(msg, PORT, ip, (err) => {
-      if (err) finish(() => reject(err));
-    });
+    send();
   });
 }
 
-const clamp = (v: number, min: number, max: number) =>
-  Math.min(max, Math.max(min, Math.round(v)));
+const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+const clamp = (v: number, min: number, max: number) => Math.min(max, Math.max(min, Math.round(v)));
 
-/** Recorta cada parámetro a su rango válido antes de enviarlo a la ampolleta. */
+/**
+ * Whitelists and clamps setPilot parameters before they reach the bulb.
+ * Anything that isn't a known field with a valid value is dropped.
+ */
 export function validateParams(p: SetPilotParams): SetPilotParams {
   const out: SetPilotParams = {};
   if (typeof p.state === 'boolean') out.state = p.state;
-  if (p.dimming != null) out.dimming = clamp(p.dimming, 10, 100);
-  if (p.temp != null) out.temp = clamp(p.temp, 2200, 6500);
-  // Solo escenas conocidas (lista en scenes.ts). 1000 (Ritmo) la rechaza la ampolleta.
-  if (p.sceneId != null && SCENE_IDS.has(Math.round(p.sceneId))) out.sceneId = Math.round(p.sceneId);
-  if (p.speed != null) out.speed = clamp(p.speed, 20, 200);
-  if (p.r != null) out.r = clamp(p.r, 0, 255);
-  if (p.g != null) out.g = clamp(p.g, 0, 255);
-  if (p.b != null) out.b = clamp(p.b, 0, 255);
-  if (p.c != null) out.c = clamp(p.c, 0, 255);
-  if (p.w != null) out.w = clamp(p.w, 0, 255);
+  if (isNum(p.dimming)) out.dimming = clamp(p.dimming, 10, 100);
+  if (isNum(p.temp)) out.temp = clamp(p.temp, 2200, 6500);
+  // Only known scenes (see scenes.ts). The bulb rejects 1000 (Rhythm).
+  if (isNum(p.sceneId) && SCENE_IDS.has(Math.round(p.sceneId))) out.sceneId = Math.round(p.sceneId);
+  if (isNum(p.speed)) out.speed = clamp(p.speed, 20, 200);
+  if (isNum(p.r)) out.r = clamp(p.r, 0, 255);
+  if (isNum(p.g)) out.g = clamp(p.g, 0, 255);
+  if (isNum(p.b)) out.b = clamp(p.b, 0, 255);
+  if (isNum(p.c)) out.c = clamp(p.c, 0, 255);
+  if (isNum(p.w)) out.w = clamp(p.w, 0, 255);
   return out;
 }
 
-export const getPilot = (ip: string) =>
-  sendTo<PilotResult>(ip, { method: 'getPilot', params: {} });
+export const getPilot = (ip: string) => sendTo<PilotResult>(ip, { method: 'getPilot', params: {} });
 
 export const setPilot = (ip: string, params: SetPilotParams) =>
   sendTo<PilotResult>(ip, { method: 'setPilot', params: validateParams(params) });

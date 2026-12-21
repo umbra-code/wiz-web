@@ -1,12 +1,14 @@
-// API: estado y control de la ampolleta.
-//   GET  /api/pilot?ip=<ip>  -> lee el estado (getPilot) de esa ampolleta
-//   POST /api/pilot?ip=<ip>  -> aplica cambios (setPilot); body = SetPilotParams
+// API: read and control a bulb.
+//   GET  /api/pilot?ip=<ip>  -> current state (getPilot)
+//   POST /api/pilot?ip=<ip>  -> apply changes (setPilot); body = SetPilotParams
 //
-// La IP la decide el cliente (lo que eligió y guardó en localStorage). Si no
-// manda IP, el servidor escanea y usa la primera que encuentre (red de seguridad).
+// The client decides the IP (the bulb it picked and stored in localStorage).
+// Only private IPv4 addresses are accepted. Without `ip`, the server scans and
+// uses the first bulb it finds (safety net).
 //
-// Node es el runtime por defecto (necesario para 'dgram'). Con Cache Components
-// no se usan `export const runtime/dynamic`; connection() fuerza request-time.
+// Node is the default runtime (required for 'dgram'). With Cache Components
+// enabled, `export const runtime/dynamic` can't be used; connection() opts the
+// handler into request-time execution instead.
 import { NextResponse, connection } from 'next/server';
 import { getPilot, setPilot, discoverBulbs, validateParams } from '@/lib/wiz';
 import { isPrivateIPv4 } from '@/lib/ip';
@@ -14,37 +16,27 @@ import type { SetPilotParams } from '@/lib/types';
 
 type Resolved = { ip: string } | { error: NextResponse };
 
-/** IP pedida por el cliente (solo IPv4 privadas) o, si no viene, la primera del escaneo. */
+const fail = (error: string, status: number) => ({ error: NextResponse.json({ error }, { status }) });
+
 async function resolveIp(req: Request): Promise<Resolved> {
   const ip = new URL(req.url).searchParams.get('ip');
   if (ip) {
     if (!isPrivateIPv4(ip)) {
-      return {
-        error: NextResponse.json(
-          { error: 'La IP debe ser una IPv4 privada (10.x, 172.16–31.x, 192.168.x)' },
-          { status: 400 },
-        ),
-      };
+      return fail('ip must be a private IPv4 address (10.x, 172.16–31.x, 192.168.x)', 400);
     }
     return { ip };
   }
   const { bulbs } = await discoverBulbs();
   if (bulbs[0]) return { ip: bulbs[0].ip };
-  return {
-    error: NextResponse.json(
-      { error: 'No se encontró ninguna ampolleta en la red' },
-      { status: 404 },
-    ),
-  };
+  return fail('No bulb found on the network', 404);
 }
 
 export async function GET(req: Request) {
   await connection();
   const r = await resolveIp(req);
   if ('error' in r) return r.error;
-  const { ip } = r;
   try {
-    return NextResponse.json(await getPilot(ip));
+    return NextResponse.json(await getPilot(r.ip));
   } catch (e) {
     return NextResponse.json({ error: (e as Error).message }, { status: 504 });
   }
@@ -54,21 +46,22 @@ export async function POST(req: Request) {
   await connection();
   const r = await resolveIp(req);
   if ('error' in r) return r.error;
-  const { ip } = r;
+
   let body: SetPilotParams;
   try {
     body = (await req.json()) as SetPilotParams;
   } catch {
-    return NextResponse.json({ error: 'JSON inválido' }, { status: 400 });
+    return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 });
   }
-  if (!Object.keys(validateParams(body)).length) {
+  if (!body || typeof body !== 'object' || !Object.keys(validateParams(body)).length) {
     return NextResponse.json(
-      { error: 'Nada que aplicar (parámetros vacíos o escena desconocida)' },
+      { error: 'Nothing to apply (no valid parameters or unknown scene)' },
       { status: 400 },
     );
   }
+
   try {
-    return NextResponse.json(await setPilot(ip, body));
+    return NextResponse.json(await setPilot(r.ip, body));
   } catch (e) {
     return NextResponse.json({ error: (e as Error).message }, { status: 504 });
   }

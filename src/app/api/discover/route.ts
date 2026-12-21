@@ -1,12 +1,12 @@
-// API: descubrimiento de ampolletas WiZ.
+// API: WiZ bulb discovery.
 //   GET /api/discover              -> { bulbs: [{ ip, mac, moduleName }], via }
-//   GET /api/discover?force=sweep  -> salta el broadcast y barre la subred (diagnóstico)
+//   GET /api/discover?force=sweep  -> skip the broadcast and sweep the subnet (diagnostics)
 //
-// `via` dice cómo se encontraron: 'broadcast' (normal) o 'sweep' (respaldo,
-// cuando la red bloquea el broadcast).
+// `via` tells how they were found: 'broadcast' (normal) or 'sweep' (fallback
+// when the network blocks broadcast).
 //
-// connection() fuerza ejecución en request (no prerender en build).
-// Node es el runtime por defecto (necesario para 'dgram').
+// connection() opts into request-time execution (no prerender at build time).
+// Node is the default runtime (required for 'dgram').
 import { NextResponse, connection } from 'next/server';
 import { discoverBulbs } from '@/lib/wiz';
 

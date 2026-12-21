@@ -1,26 +1,26 @@
-// Tipos del protocolo WiZ (UDP 38899, JSON).
+// WiZ protocol types (UDP 38899, JSON).
 
-/** Parámetros aceptados por el comando setPilot. */
+/** Parameters accepted by the setPilot command. */
 export interface SetPilotParams {
-  state?: boolean; // encender / apagar
-  dimming?: number; // brillo 10-100
-  r?: number; // rojo 0-255
-  g?: number; // verde 0-255
-  b?: number; // azul 0-255
-  c?: number; // blanco frío 0-255
-  w?: number; // blanco cálido 0-255
-  temp?: number; // temperatura de color 2200-6500 K
-  sceneId?: number; // escena (ver SCENES en scenes.ts)
-  speed?: number; // velocidad de escena dinámica 20-200
+  state?: boolean; // on / off
+  dimming?: number; // brightness 10–100
+  r?: number; // red 0–255
+  g?: number; // green 0–255
+  b?: number; // blue 0–255
+  c?: number; // cold white 0–255
+  w?: number; // warm white 0–255
+  temp?: number; // color temperature 2200–6500 K
+  sceneId?: number; // scene (see SCENES in scenes.ts)
+  speed?: number; // dynamic scene speed 20–200
 }
 
-/** Resultado que devuelve getPilot / setPilot. */
+/** State returned by getPilot. */
 export interface PilotResult {
   mac?: string;
   rssi?: number;
   state?: boolean;
   sceneId?: number;
-  speed?: number; // solo viene en escenas dinámicas
+  speed?: number; // only reported by dynamic scenes
   r?: number;
   g?: number;
   b?: number;
@@ -30,7 +30,7 @@ export interface PilotResult {
   temp?: number;
 }
 
-/** Envoltura estándar de toda respuesta WiZ. */
+/** Envelope of every WiZ response. */
 export interface WizResponse<T = unknown> {
   method: string;
   env?: string;
@@ -38,7 +38,7 @@ export interface WizResponse<T = unknown> {
   error?: { code?: number; message?: string };
 }
 
-/** Una ampolleta encontrada en la red por descubrimiento (broadcast). */
+/** A bulb found on the network by discovery. */
 export interface DiscoveredBulb {
   ip: string;
   mac?: string;
