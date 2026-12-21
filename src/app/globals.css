@@ -20,13 +20,15 @@ body {
   -webkit-tap-highlight-color: transparent;
 }
 
-/* Muestra de escena animada: el gradiente se desliza lento. */
-@keyframes scene-shift {
-  from { background-position: 0% 50%; }
-  to { background-position: 200% 50%; }
+/* Muestra de escena dinámica: las manchas de color derivan lento. */
+@keyframes scene-drift {
+  0% { background-position: 0% 0%; }
+  50% { background-position: 100% 60%; }
+  100% { background-position: 30% 100%; }
 }
 .scene-animated {
-  animation: scene-shift 6s linear infinite;
+  background-size: 170% 170%;
+  animation: scene-drift 7s ease-in-out infinite alternate;
 }
 @media (prefers-reduced-motion: reduce) {
   .scene-animated { animation: none; }

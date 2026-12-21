@@ -409,9 +409,11 @@ export default function Home() {
               >
                 <div className="space-y-5">
                   <SceneGrid
-                    current={pilot?.sceneId ?? 0}
+                    pilot={pilot}
                     disabled={controlsDisabled}
-                    onPick={(id) => update({ sceneId: id, state: true })}
+                    onPick={(s) =>
+                      update(s.temp != null ? { temp: s.temp, state: true } : { sceneId: s.id, state: true })
+                    }
                   />
                   {pilot?.speed != null && (
                     <div className="lg:max-w-md">

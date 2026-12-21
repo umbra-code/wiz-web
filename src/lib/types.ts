@@ -10,7 +10,7 @@ export interface SetPilotParams {
   c?: number; // blanco frío 0-255
   w?: number; // blanco cálido 0-255
   temp?: number; // temperatura de color 2200-6500 K
-  sceneId?: number; // escena 1-32
+  sceneId?: number; // escena (ver SCENES en scenes.ts)
   speed?: number; // velocidad de escena dinámica 20-200
 }
 

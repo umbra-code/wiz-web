@@ -8,7 +8,7 @@
 // Node es el runtime por defecto (necesario para 'dgram'). Con Cache Components
 // no se usan `export const runtime/dynamic`; connection() fuerza request-time.
 import { NextResponse, connection } from 'next/server';
-import { getPilot, setPilot, discoverBulbs } from '@/lib/wiz';
+import { getPilot, setPilot, discoverBulbs, validateParams } from '@/lib/wiz';
 import { isPrivateIPv4 } from '@/lib/ip';
 import type { SetPilotParams } from '@/lib/types';
 
@@ -60,6 +60,12 @@ export async function POST(req: Request) {
     body = (await req.json()) as SetPilotParams;
   } catch {
     return NextResponse.json({ error: 'JSON inválido' }, { status: 400 });
+  }
+  if (!Object.keys(validateParams(body)).length) {
+    return NextResponse.json(
+      { error: 'Nada que aplicar (parámetros vacíos o escena desconocida)' },
+      { status: 400 },
+    );
   }
   try {
     return NextResponse.json(await setPilot(ip, body));

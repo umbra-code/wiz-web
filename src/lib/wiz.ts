@@ -9,6 +9,7 @@
 import dgram from 'node:dgram';
 import os from 'node:os';
 import { isPrivateIPv4 } from './ip';
+import { SCENE_IDS } from './scenes';
 import type {
   SetPilotParams,
   WizResponse,
@@ -209,7 +210,8 @@ export function validateParams(p: SetPilotParams): SetPilotParams {
   if (typeof p.state === 'boolean') out.state = p.state;
   if (p.dimming != null) out.dimming = clamp(p.dimming, 10, 100);
   if (p.temp != null) out.temp = clamp(p.temp, 2200, 6500);
-  if (p.sceneId != null) out.sceneId = clamp(p.sceneId, 1, 32);
+  // Solo escenas conocidas (lista en scenes.ts). 1000 (Ritmo) la rechaza la ampolleta.
+  if (p.sceneId != null && SCENE_IDS.has(Math.round(p.sceneId))) out.sceneId = Math.round(p.sceneId);
   if (p.speed != null) out.speed = clamp(p.speed, 20, 200);
   if (p.r != null) out.r = clamp(p.r, 0, 255);
   if (p.g != null) out.g = clamp(p.g, 0, 255);
